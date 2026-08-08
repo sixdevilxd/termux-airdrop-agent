@@ -34,6 +34,11 @@ class Settings(BaseSettings):
 
     headless: bool = Field(default=True, alias="HEADLESS")
     browser_channel: str = Field(default="chromium", alias="BROWSER_CHANNEL")
+    # Path ke Chromium yang sudah terpasang (Debian proot / Termux tur-repo)
+    # Kosong = auto-detect
+    chromium_path: str = Field(default="", alias="CHROMIUM_PATH")
+    browser_executable_path: str = Field(default="", alias="BROWSER_EXECUTABLE_PATH")
+    browser_args: str = Field(default="", alias="BROWSER_ARGS")
     user_data_dir: str = Field(default="./data/browser_profile", alias="USER_DATA_DIR")
     session_dir: str = Field(default="./data/sessions", alias="SESSION_DIR")
     screenshot_dir: str = Field(default="./data/screenshots", alias="SCREENSHOT_DIR")

@@ -47,16 +47,40 @@ Repo: https://github.com/sixdevilxd/termux-airdrop-agent
 
 ---
 
-## Setup Termux
+## Setup Termux (pakai Debian + Chromium yang sudah ada)
+
+Kalau di Termux kamu **sudah** punya project lama dengan **Debian (proot)** + **Chromium**, agent ini **tidak** download browser baru. Tinggal deteksi path-nya.
 
 ```bash
 pkg install -y git python
 git clone https://github.com/sixdevilxd/termux-airdrop-agent.git
 cd termux-airdrop-agent
-bash scripts/install_termux.sh
-nano .env
+bash scripts/install_termux.sh          # auto-detect chromium
+bash scripts/detect_chromium.sh         # cek path
+nano .env                               # isi token + gmail + CHROMIUM_PATH kalau perlu
 source .venv/bin/activate
 python main.py bot
+```
+
+### Chromium dari Debian proot
+
+**Opsi A — jalan dari Termux, pakai binary rootfs Debian:**
+```bash
+bash scripts/detect_chromium.sh
+# copy path yang ketemu ke .env:
+# CHROMIUM_PATH=/data/data/com.termux/files/usr/var/lib/proot-distro/installed-rootfs/debian/usr/bin/chromium
+```
+
+**Opsi B — jalanin agent di dalam Debian (paling stabil kalau Chromium cuma di proot):**
+```bash
+bash scripts/run_inside_debian.sh bot
+# atau
+PROOT_DISTRO=ubuntu bash scripts/run_inside_debian.sh mission https://site/quests
+```
+
+Di dalam Debian, pastikan:
+```bash
+apt update && apt install -y chromium python3 python3-venv
 ```
 
 ---
@@ -69,6 +93,7 @@ python main.py bot
 | `TELEGRAM_ALLOWED_USER_ID` | ✅ | @userinfobot |
 | `SITE_EMAIL` | ✅ untuk auto-login | **Gmail** / email login site |
 | `SITE_PASSWORD` | ✅ untuk auto-login | Password |
+| `CHROMIUM_PATH` | recommended | path chromium existing (auto-detect bisa isi sendiri) |
 | `DEFAULT_TASK_URL` | recommended | URL quest board |
 | `SAFE_MODE` | recommended | `true` |
 | `HEADLESS` | recommended | `true` |
@@ -153,7 +178,8 @@ Contoh:
 ## Catatan penting
 
 - Layout tiap airdrop beda → scanner generik. Kalau site spesifik, bilang nanti ditambahin plugin selector.
-- Playwright di Android kadang susah; ikuti fallback di `scripts/install_termux.sh`.
+- **Browser:** pakai Chromium Debian/Termux existing via `CHROMIUM_PATH` — tidak perlu `playwright install`.
+- Kalau launch gagal dari Termux host, pakai `scripts/run_inside_debian.sh`.
 - Google kadang minta challenge berat (captcha / phone) → itu **manual**, agent pause + report.
 
 ## License

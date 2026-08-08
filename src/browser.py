@@ -1,4 +1,4 @@
-"""Playwright browser lifecycle for Termux."""
+"""Playwright browser lifecycle — prefers system Chromium (Termux/Debian)."""
 
 from __future__ import annotations
 
@@ -8,6 +8,7 @@ from typing import AsyncIterator
 
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 
+from .browser_detect import chromium_launch_args, detect_chromium
 from .config import ROOT, get_settings, load_yaml_config
 from .logger import setup_logger
 from .session_manager import SessionManager
@@ -24,6 +25,7 @@ class BrowserService:
         self.browser: Browser | None = None
         self.context: BrowserContext | None = None
         self.page: Page | None = None
+        self.executable_path: str | None = None
 
     def _user_data_dir(self) -> Path:
         p = Path(self.settings.user_data_dir)
@@ -35,6 +37,23 @@ class BrowserService:
             return None
         return {"server": proxy}
 
+    def resolve_executable(self) -> str | None:
+        explicit = (
+            getattr(self.settings, "chromium_path", "")
+            or getattr(self.settings, "browser_executable_path", "")
+            or ""
+        )
+        path = detect_chromium(explicit or None)
+        self.executable_path = path
+        if path:
+            log.info("using system chromium: %s", path)
+        else:
+            log.warning(
+                "system chromium NOT found — Playwright will try bundled browser "
+                "(often fails on Termux). Set CHROMIUM_PATH in .env"
+            )
+        return path
+
     async def start(self) -> Page:
         if self.page:
             return self.page
@@ -43,36 +62,65 @@ class BrowserService:
         viewport = cfg.get("viewport", {"width": 390, "height": 844})
         self._pw = await async_playwright().start()
 
-        launch_args = {
-            "headless": self.settings.headless,
-            "args": [
-                "--no-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu",
-            ],
-        }
-        proxy = self._proxy()
-        if proxy:
-            launch_args["proxy"] = proxy
+        exe = self.resolve_executable()
+        args = chromium_launch_args()
+        # optional extra args from env (space-separated)
+        extra = (getattr(self.settings, "browser_args", "") or "").strip()
+        if extra:
+            args.extend(extra.split())
 
-        # persistent context keeps cookies between runs (good for Termux)
+        proxy = self._proxy()
         user_data = str(self._user_data_dir())
         storage = self.session.storage_state_path
 
+        launch_common: dict = {
+            "headless": self.settings.headless,
+            "args": args,
+        }
+        if exe:
+            launch_common["executable_path"] = exe
+        if proxy:
+            launch_common["proxy"] = proxy
+
+        # 1) persistent context (keeps login cookies on disk)
         try:
             self.context = await self._pw.chromium.launch_persistent_context(
                 user_data_dir=user_data,
-                headless=self.settings.headless,
                 viewport=viewport,
-                args=launch_args["args"],
-                proxy=proxy,
                 locale="en-US",
                 timezone_id="Asia/Jakarta",
+                **launch_common,
             )
             self.browser = self.context.browser
+            log.info(
+                "browser started (persistent) headless=%s exe=%s",
+                self.settings.headless,
+                exe or "bundled",
+            )
         except Exception as exc:
             log.warning("persistent context failed (%s), fallback launch", exc)
-            self.browser = await self._pw.chromium.launch(**launch_args)
+            # 2) plain launch + new context
+            try:
+                self.browser = await self._pw.chromium.launch(**launch_common)
+            except Exception as exc2:
+                log.error("chromium launch failed: %s", exc2)
+                # 3) last try: channel chrome if set
+                channel = (self.settings.browser_channel or "").strip()
+                if channel and channel not in ("chromium",):
+                    log.info("retry with channel=%s", channel)
+                    launch_common.pop("executable_path", None)
+                    launch_common["channel"] = channel
+                    self.browser = await self._pw.chromium.launch(**launch_common)
+                else:
+                    raise RuntimeError(
+                        "Gagal start Chromium.\n"
+                        f"Last error: {exc2}\n"
+                        "Cek: which chromium | which chromium-browser\n"
+                        "Atau set CHROMIUM_PATH=/path/ke/chromium di .env\n"
+                        "Kalau Chromium di Debian proot, isi path rootfs-nya "
+                        "(lihat scripts/detect_chromium.sh)."
+                    ) from exc2
+
             ctx_kwargs: dict = {
                 "viewport": viewport,
                 "locale": "en-US",
@@ -81,13 +129,19 @@ class BrowserService:
             if storage:
                 ctx_kwargs["storage_state"] = str(storage)
             self.context = await self.browser.new_context(**ctx_kwargs)
+            log.info(
+                "browser started (fallback) headless=%s exe=%s",
+                self.settings.headless,
+                exe or "bundled/channel",
+            )
 
         self.context.set_default_timeout(cfg.get("default_timeout_ms", 30000))
         self.context.set_default_navigation_timeout(
             cfg.get("navigation_timeout_ms", 45000)
         )
-        self.page = self.context.pages[0] if self.context.pages else await self.context.new_page()
-        log.info("browser started headless=%s", self.settings.headless)
+        self.page = (
+            self.context.pages[0] if self.context.pages else await self.context.new_page()
+        )
         return self.page
 
     async def screenshot(self, name: str = "shot") -> str:
@@ -122,7 +176,9 @@ class BrowserService:
 
 
 @asynccontextmanager
-async def browser_page(session: SessionManager | None = None) -> AsyncIterator[tuple[BrowserService, Page]]:
+async def browser_page(
+    session: SessionManager | None = None,
+) -> AsyncIterator[tuple[BrowserService, Page]]:
     svc = BrowserService(session=session)
     page = await svc.start()
     try:
