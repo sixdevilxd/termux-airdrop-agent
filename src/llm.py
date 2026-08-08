@@ -22,7 +22,7 @@ class LLMClient:
         p = self.settings.llm_provider.lower()
         if p in ("", "none", "off", "false"):
             return False
-        if p == "openai":
+        if p in ("openai", "agentrouter", "custom"):
             return bool(self.settings.openai_api_key)
         if p == "openrouter":
             return bool(self.settings.openrouter_api_key)
@@ -43,6 +43,13 @@ class LLMClient:
                 "https://api.groq.com/openai/v1/chat/completions",
                 self.settings.groq_api_key,
                 self.settings.groq_model,
+            )
+        if p == "agentrouter":
+            base = (self.settings.openai_base_url or "https://agentrouter.org/v1").rstrip("/")
+            return (
+                f"{base}/chat/completions",
+                self.settings.openai_api_key,
+                self.settings.openai_model or "claude-opus-4-8",
             )
         return (
             f"{self.settings.openai_base_url.rstrip('/')}/chat/completions",
