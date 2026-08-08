@@ -1,147 +1,160 @@
 # termux-airdrop-agent
 
-AI Web Task Agent for **Termux + Telegram + GitHub**.
+AI agent di **Termux** + kontrol **Telegram** untuk:
 
-Tujuan: bantu **scan → classify → plan → execute** tugas/quest/misi airdrop secara semi-otomatis di HP (Termux), dikontrol lewat Telegram. Login session disimpan; OTP/2FA di-pause dan minta input user.
+1. **Masuk web tertentu**
+2. **Login pakai Gmail + password**
+3. **Minta OTP ke kamu** (Telegram `/otp` atau ketik di Termux flow)
+4. **Scan misi/quest/task** dan **pahami konteks**
+5. **Kerjakan semua** misi yang bisa diotomasi
+6. **Report setiap action** ke **Telegram + Termux console**
 
-> ⚠️ **Safe mode ON by default.** Agent **tidak** menandatangani transaksi wallet, tidak kirim seed/private key, tidak purchase. Task risky butuh `/approve`.
+> ⚠️ **SAFE_MODE=true** default. Agent **tidak** sign wallet, **tidak** kirim seed, **tidak** bayar. Task risky → `/approve`.
 
-## Architecture
+Repo: https://github.com/sixdevilxd/termux-airdrop-agent
+
+---
+
+## Alur yang kamu minta
 
 ```
-AI WEB TASK AGENT
+/go https://target-site.com/quests
         │
- SESSION MANAGER ── invalid? ──► LOGIN MANAGER (email/pass → OTP pause via Telegram)
+        ▼
+ Buka website
         │
-   TASK SCANNER → TASK CLASSIFIER → AUTO | MANUAL | UNSUPPORTED
+        ▼
+ Login Gmail + password  (.env SITE_EMAIL / SITE_PASSWORD)
         │
-   AI REQUIREMENT ANALYSIS → TASK PLANNER → SAFETY CHECK → TASK EXECUTOR
-        │                                      (click/input/scroll)
-   VERIFY RESULT → retry / manual / done
+        ▼
+ Butuh OTP? ──yes──► PAUSE → kamu kirim /otp 123456
         │
-   STATUS MANAGER → TASK DATABASE → NEXT TASK
+        ▼
+ Scan semua misi/quest/task
         │
-   TELEGRAM BOT (control + notify)
+        ▼
+ Pahami konteks tiap misi (heuristic + optional LLM)
+        │
+        ▼
+ Kerjakan satu per satu (click/input/scroll/…)
+        │
+        ▼
+ Tiap action → report Telegram + print Termux
+        │
+        ▼
+ Selesai semua / manual tersisa dilaporkan
 ```
 
-## Features
+---
 
-- Telegram bot control (`/scan`, `/run`, `/login`, `/otp`, `/approve`, …)
-- Persistent browser session (Playwright storage state)
-- OTP / 2FA pause → user kirim `/otp 123456`
-- Task classifier: auto / manual / unsupported
-- Planner: heuristic + optional LLM (OpenAI / OpenRouter / Groq)
-- Safety gate (block wallet sign / pay / seed)
-- SQLite task DB + screenshots
-- Termux install script
-
-## Quick start (Termux)
+## Setup Termux
 
 ```bash
 pkg install -y git python
 git clone https://github.com/sixdevilxd/termux-airdrop-agent.git
 cd termux-airdrop-agent
 bash scripts/install_termux.sh
-nano .env   # isi token & id
+nano .env
 source .venv/bin/activate
 python main.py bot
 ```
 
-Atau:
+---
+
+## `.env` yang harus diisi
+
+| Key | Wajib | Isi |
+|-----|-------|-----|
+| `TELEGRAM_BOT_TOKEN` | ✅ | @BotFather |
+| `TELEGRAM_ALLOWED_USER_ID` | ✅ | @userinfobot |
+| `SITE_EMAIL` | ✅ untuk auto-login | **Gmail** / email login site |
+| `SITE_PASSWORD` | ✅ untuk auto-login | Password |
+| `DEFAULT_TASK_URL` | recommended | URL quest board |
+| `SAFE_MODE` | recommended | `true` |
+| `HEADLESS` | recommended | `true` |
+| `LLM_PROVIDER` | optional | `none` / `openai` / `openrouter` / `groq` |
+| `OPENAI_API_KEY` dll | optional | biar AI lebih ngerti konteks misi |
+
+Jangan commit `.env`.
+
+---
+
+## Cara pakai (paling gampang)
+
+### A) Via Telegram (disarankan)
+
+1. Jalankan di Termux: `python main.py bot`
+2. Di Telegram:
+   ```
+   /go https://example.com/quests
+   ```
+3. Kalau agent minta OTP:
+   ```
+   /otp 123456
+   ```
+4. Lihat report live di chat + di layar Termux.
+
+### B) Via Termux saja
 
 ```bash
-bash scripts/run_bot.sh
+python main.py mission https://example.com/quests
+# OTP: agent akan pause; di mode bot lebih enak karena /otp
 ```
 
-## .env yang wajib diisi
+Kalau mau isi email/pass sekali jalan:
 
-Copy dari `.env.example`:
+```bash
+python main.py mission https://example.com/quests \
+  --email kamu@gmail.com --password 'rahasia'
+```
 
-| Key | Wajib | Keterangan |
-|-----|-------|------------|
-| `TELEGRAM_BOT_TOKEN` | ✅ | Dari [@BotFather](https://t.me/BotFather) |
-| `TELEGRAM_ALLOWED_USER_ID` | ✅ | Numeric id kamu dari [@userinfobot](https://t.me/userinfobot) |
-| `TELEGRAM_NOTIFY_CHAT_ID` | optional | Default = allowed user id |
-| `DEFAULT_TASK_URL` | recommended | URL quest board default |
-| `SITE_EMAIL` / `SITE_PASSWORD` | optional | Bisa login interaktif nanti |
-| `LLM_PROVIDER` | optional | `none` \| `openai` \| `openrouter` \| `groq` |
-| `OPENAI_API_KEY` / `OPENROUTER_API_KEY` / `GROQ_API_KEY` | optional | Sesuai provider |
-| `SAFE_MODE` | recommended | `true` |
-| `HEADLESS` | recommended | `true` di Termux |
-| `MAX_RETRIES` | optional | default `3` |
-| `SCAN_INTERVAL_SEC` | optional | default `60` |
-| `HTTP_PROXY` / `HTTPS_PROXY` | optional | Jika pakai proxy |
+---
 
-**Jangan commit file `.env`.**
-
-## Telegram commands
+## Perintah Telegram
 
 | Command | Fungsi |
 |---------|--------|
-| `/status` | Status agent + counters |
-| `/run` | Start auto loop |
-| `/stop` | Stop loop |
-| `/scan [url]` | Scan quest board |
-| `/login [url]` | Login + save session |
+| **/go `<url>`** | Full flow: buka → login Gmail → OTP → scan → pahami → kerjakan semua |
+| `/doall` | Kerjakan sisa task auto |
 | `/otp <code>` | Kirim OTP/2FA |
-| `/add title \| url` | Tambah task manual |
-| `/tasks` | List task |
-| `/next` | Proses 1 task |
-| `/approve <id>` | Izinkan task risky |
-| `/skip <id>` | Skip task |
-| `/session` | Cek session state |
+| `/login email\|pass\|url` | Login manual |
+| `/scan [url]` | Scan saja |
+| `/next` | Satu task |
+| `/tasks` | List |
+| `/approve <id>` | Izinkan risky |
+| `/skip <id>` | Skip |
+| `/status` | Status |
+| `/stop` | Stop |
 
-## CLI (tanpa Telegram)
+---
 
-```bash
-python main.py status
-python main.py add "Daily check-in" --url "https://example.com/quest"
-python main.py scan "https://example.com/quests"
-python main.py next
-python main.py loop
+## Report
+
+Setiap action agent:
+
+- **Termux**: print timestamp + step  
+- **Telegram**: pesan (kadang + screenshot)
+
+Contoh:
+
+```
+[14:02:11] ▶️ [1] PHASE: START MISSION — https://...
+[14:02:12] 🔐 [2] Buka website
+[14:02:15] 🔐 [3] Isi email/Gmail — kamu@gmail.com
+[14:02:18] ⏳ [4] OTP / 2FA dibutuhkan
+[14:03:01] 🔎 [5] Scan misi/quest/task
+[14:03:05] 🧠 [6] Pahami konteks: Daily check-in
+[14:03:08] ▶️ [7] CLICK — button Check-in
+[14:03:10] ✅ [8] Misi selesai: Daily check-in
 ```
 
-## Project layout
+---
 
-```
-termux-airdrop-agent/
-├── main.py
-├── requirements.txt
-├── .env.example
-├── config/settings.yaml
-├── scripts/install_termux.sh
-├── scripts/run_bot.sh
-├── data/                 # db, sessions, screenshots (gitignored runtime)
-└── src/
-    ├── agent.py          # orchestrator
-    ├── browser.py
-    ├── session_manager.py
-    ├── login_manager.py
-    ├── scanner.py
-    ├── classifier.py
-    ├── planner.py
-    ├── llm.py
-    ├── safety.py
-    ├── executor.py
-    ├── status_manager.py
-    ├── telegram_bot.py
-    ├── db.py
-    ├── models.py
-    └── config.py
-```
+## Catatan penting
 
-## Safety notes
-
-- Default **SAFE_MODE=true** menolak aksi wallet/payment.
-- Captcha / KYC / biometric → `manual` atau `unsupported`.
-- Selalu review task sebelum `/approve`.
-- Jangan simpan seed phrase di `.env` atau chat.
-
-## Limitations (v0.1)
-
-- Scanner generik (CSS heuristics) — site spesifik mungkin butuh selector custom.
-- Playwright di Android/Termux bisa ribet; jika Chromium gagal, pakai device lain atau remote browser.
-- Belum ada plugin per-project airdrop (tinggal ditambah di `scanner`/`planner`).
+- Layout tiap airdrop beda → scanner generik. Kalau site spesifik, bilang nanti ditambahin plugin selector.
+- Playwright di Android kadang susah; ikuti fallback di `scripts/install_termux.sh`.
+- Google kadang minta challenge berat (captcha / phone) → itu **manual**, agent pause + report.
 
 ## License
 

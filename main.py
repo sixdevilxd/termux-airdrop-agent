@@ -23,18 +23,30 @@ log = setup_logger("main")
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="termux-airdrop-agent",
-        description="AI Web Task Agent for Termux + Telegram (airdrop/quest helper)",
+        description="AI Web Task Agent: open site → Gmail login → OTP → scan → do all quests → report",
     )
     sub = p.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("bot", help="Run Telegram control bot (recommended)")
     sub.add_parser("loop", help="Run agent loop without Telegram UI")
 
+    m = sub.add_parser(
+        "mission",
+        help="FULL FLOW: buka url → login gmail → otp → scan → pahami → kerjakan semua → report",
+    )
+    m.add_argument("url", nargs="?", default=None, help="Target website / quest board URL")
+    m.add_argument("--email", default=None, help="Gmail/email (default: SITE_EMAIL)")
+    m.add_argument("--password", default=None, help="Password (default: SITE_PASSWORD)")
+    m.add_argument("--no-doall", action="store_true", help="Scan only, jangan kerjakan dulu")
+
     s = sub.add_parser("scan", help="Scan a quest board URL once")
     s.add_argument("url", nargs="?", default=None)
 
     n = sub.add_parser("next", help="Process one queued auto task")
     n.add_argument("--url-login", default=None, help="Login URL if session invalid")
+
+    d = sub.add_parser("doall", help="Process all pending auto tasks")
+    d.add_argument("--limit", type=int, default=50)
 
     a = sub.add_parser("add", help="Add a manual task")
     a.add_argument("title")
@@ -75,6 +87,37 @@ async def cmd_next(agent: WebTaskAgent, login_url: str | None) -> None:
         await agent.stop_browser()
 
 
+async def cmd_doall(agent: WebTaskAgent, limit: int) -> None:
+    await agent.start_browser()
+    try:
+        stats = await agent.run_all_pending(limit=limit)
+        print(stats)
+    finally:
+        await agent.stop_browser()
+
+
+async def cmd_mission(
+    agent: WebTaskAgent,
+    url: str | None,
+    email: str | None,
+    password: str | None,
+    do_all: bool,
+) -> None:
+    target = url or get_settings().default_task_url
+    if not target:
+        print("URL required: python main.py mission https://site/quests", file=sys.stderr)
+        sys.exit(2)
+    print(f"=== MISSION START: {target} ===", flush=True)
+    print("Reports will print live on this Termux terminal.", flush=True)
+    result = await agent.start_mission(
+        url=target,
+        email=email,
+        password=password,
+        do_all=do_all,
+    )
+    print(f"=== MISSION END: {result} ===", flush=True)
+
+
 async def cmd_add(agent: WebTaskAgent, title: str, url: str, desc: str) -> None:
     task = await agent.add_task(
         Task(title=title, url=url, description=desc, source="cli")
@@ -111,6 +154,18 @@ def main() -> None:
         asyncio.run(cmd_scan(agent, args.url))
     elif args.cmd == "next":
         asyncio.run(cmd_next(agent, args.url_login))
+    elif args.cmd == "doall":
+        asyncio.run(cmd_doall(agent, args.limit))
+    elif args.cmd == "mission":
+        asyncio.run(
+            cmd_mission(
+                agent,
+                args.url,
+                args.email,
+                args.password,
+                do_all=not args.no_doall,
+            )
+        )
     elif args.cmd == "add":
         asyncio.run(cmd_add(agent, args.title, args.url, args.desc))
     elif args.cmd == "loop":
