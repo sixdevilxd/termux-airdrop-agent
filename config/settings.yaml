@@ -1,0 +1,79 @@
+app:
+  name: termux-airdrop-agent
+  version: 0.1.0
+
+safety:
+  safe_mode: true
+  require_confirm_risky: true
+  max_retries: 3
+  blocked_actions:
+    - wallet_sign
+    - wallet_send
+    - purchase
+    - transfer
+    - seed_phrase
+    - private_key
+    - approve_unlimited
+  risky_keywords:
+    - connect wallet
+    - sign transaction
+    - approve
+    - stake
+    - bridge
+    - swap
+    - buy
+    - pay
+    - withdraw
+    - claim reward nft
+
+classifier:
+  auto_patterns:
+    - check.?in
+    - daily
+    - claim
+    - visit
+    - follow
+    - like
+    - retweet
+    - join telegram
+    - join discord
+    - verify
+    - quiz
+    - simple click
+  manual_patterns:
+    - captcha
+    - human verification
+    - upload
+    - kyc
+    - identity
+    - phone verification
+    - otp
+    - 2fa
+    - seed
+    - wallet connect
+  unsupported_patterns:
+    - hardware wallet
+    - face id
+    - biometric
+    - government id
+    - passport scan
+
+browser:
+  viewport:
+    width: 390
+    height: 844
+  default_timeout_ms: 30000
+  navigation_timeout_ms: 45000
+  slow_mo_ms: 0
+
+scanner:
+  interval_sec: 60
+  max_tasks_per_cycle: 10
+
+status:
+  notify_on:
+    - task_done
+    - task_failed
+    - manual_required
+    - otp_required
+    - login_required
